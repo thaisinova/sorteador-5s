@@ -374,6 +374,71 @@ try{
 })();
 </script>
 <script>
+/* v4 (16/12/2026): lista de auditores 2027 conforme planilha.
+   Roda uma única vez neste navegador (troca de flag força nova aplicação).
+   - Mantém só os auditores da lista; quem saiu é removido (e suas restrições, folgas e parcerias).
+   - Quem já era auditor mantém nível, gênero, restrições e "máx. 1x/mês" que já estavam salvos.
+   - Quem entra em 2027 entra como Novato e fica em "férias" (não audita) até 20/01/2027 (dias úteis de 01/12/2026 a 20/01/2027).
+   - Histórico de meses, setores e regras não são alterados. */
+(function(){
+  var FLAG='ajuste_auditores_2027_v1_aplicado';
+  try{
+    if(localStorage.getItem(FLAG)) return;
+    var rd=function(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)); return v==null?d:v; }catch(e){ return d; } };
+    var MP=['Métodos e Processos','Café Subsolo','Banheiro Subsolo','Oficina Mecânica','Fresa'];
+    var LISTA=[
+      /* já eram auditores (mantêm o que já está salvo) */
+      {n:'Alexandre Vivan',keep:1},{n:'Cristiano dos Santos Gubert',keep:1},{n:'Felipe Martins Barcellos',keep:1},
+      {n:'Gabriel Dedea',keep:1},{n:'Laiza da Silva Gonçalves',keep:1},{n:'Leticia Zerbetto',keep:1},
+      {n:'Lucas Carnizella',keep:1},{n:'Marcelo Henrique Sgarbi',keep:1},{n:'Patricia Casara',keep:1},
+      {n:'Taise Silva',keep:1},{n:'Tamara Rech Kuchnir',keep:1},
+      /* entra agora, desde 2025 */
+      {n:'Rafael da Rosa Caiamba',exp:1,g:'M',b:MP},
+      /* entram em 01/01/2027 -> Novatos, em férias até 20/01/2027 */
+      {n:'Ananda Bausen',g:'F',b:['P&D - Documentação','Banheiro Subsolo','Café Subsolo'],fer:1},
+      {n:'Andrigo Anderle',g:'M',b:['Tecnologia da Informação'],fer:1},
+      {n:'Arthur Sandi',g:'M',b:['PPCPM','Banheiro Adm','Copa'],fer:1},
+      {n:'Bruno Santana',g:'M',b:['Café Produção','Montagem de Placas','Banheiro SMT'],fer:1},
+      {n:'Cauã Melo Portela',g:'M',b:MP,fer:1},
+      {n:'Edicleia Frare',g:'F',b:['Chicote','Banheiro Subsolo','Café Subsolo'],fer:1},
+      {n:'Eduardo Bonete',g:'M',b:['MTA - Industrial','Banheiro Produção','Café Produção'],fer:1},
+      {n:'Emanoel Francisco',g:'M',b:['Logística','Banheiro Produção','Café Produção'],fer:1},
+      {n:'João Baschera',g:'M',b:MP,fer:1},
+      {n:'João Vivan',g:'M',b:MP,fer:1},
+      {n:'Kaua Ferrari Machado',g:'M',b:['Assistência Técnica','Banheiro Subsolo','Café Subsolo'],fer:1},
+      {n:'Luana Knerek',g:'F',b:['MTA - Resfriar','Banheiro Produção','Café Produção'],fer:1},
+      {n:'Marcos Viegas',g:'M',b:['Logística','Banheiro Produção','Café Produção'],fer:1},
+      {n:'Maria Eduarda Cavalli',g:'F',b:[],fer:1},   /* MTA - Itinerário não existe na lista de setores */
+      {n:'Rozane Pires',g:'F',b:[],fer:1}            /* Conserto não existe na lista de setores */
+    ];
+    var nomes={}; LISTA.forEach(function(a){ nomes[a.n]=1; });
+    var aExp=rd('aExp_v8',[]), aInexp=rd('aInexp_v8',[]), gen=rd('generos_v8',{}), r5=rd('r5s_v8',{}),
+        mx=rd('maxOne_v8',{}), di=rd('diasIndisp_v8',{}), dsb=rd('diasSemanaBloq_v8',{}), par=rd('parceiros_v8',{});
+    /* 1) remove quem saiu */
+    aExp=aExp.filter(function(a){return nomes[a];}); aInexp=aInexp.filter(function(a){return nomes[a];});
+    [gen,r5,mx,di,dsb,par].forEach(function(o){ Object.keys(o).forEach(function(k){ if(!nomes[k]) delete o[k]; }); });
+    Object.keys(par).forEach(function(k){ par[k]=(par[k]||[]).filter(function(x){return nomes[x];}); if(!par[k].length) delete par[k]; });
+    /* 2) dias úteis de férias: 01/12/2026 a 20/01/2027 */
+    var ferias=[]; for(var d=new Date(2026,11,1,12); d<=new Date(2027,0,20,12); d.setDate(d.getDate()+1)){
+      var w=d.getDay(); if(w===0||w===6) continue;
+      ferias.push(d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2));
+    }
+    /* 3) inclui quem entra */
+    LISTA.forEach(function(a){
+      if(a.keep) return;
+      if(aExp.indexOf(a.n)<0 && aInexp.indexOf(a.n)<0){ (a.exp?aExp:aInexp).push(a.n); }
+      gen[a.n]=a.g; r5[a.n]=a.b.slice();
+      if(a.fer) di[a.n]=ferias.slice();
+    });
+    localStorage.setItem('aExp_v8',JSON.stringify(aExp)); localStorage.setItem('aInexp_v8',JSON.stringify(aInexp));
+    localStorage.setItem('generos_v8',JSON.stringify(gen)); localStorage.setItem('r5s_v8',JSON.stringify(r5));
+    localStorage.setItem('maxOne_v8',JSON.stringify(mx)); localStorage.setItem('diasIndisp_v8',JSON.stringify(di));
+    localStorage.setItem('diasSemanaBloq_v8',JSON.stringify(dsb)); localStorage.setItem('parceiros_v8',JSON.stringify(par));
+    localStorage.setItem(FLAG,'1');
+  }catch(e){ console.warn('Ajuste dos auditores 2027 falhou',e); }
+})();
+</script>
+<script>
 (function(){
 'use strict';
 const SENHA_CORRETA = "5s2026";
