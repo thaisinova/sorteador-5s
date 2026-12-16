@@ -179,8 +179,9 @@ table.t .rep{outline:2px dashed #d9a066;outline-offset:1px}
 <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
 <button id="btnExpJson" class="btn btn-outline btn-sm"><i class="fas fa-file-export"></i> Exportar backup</button>
 <button id="btnImpJson" class="btn btn-outline btn-sm"><i class="fas fa-file-import"></i> Importar backup</button>
+<button id="btnBkpAuto" class="btn btn-outline btn-sm" title="Salva um arquivo de backup sozinho a cada alteração. Escolha uma pasta do OneDrive para ficar na nuvem."><i class="fas fa-cloud-upload-alt"></i> Backup automático</button>
 <button id="btnImpCsv" class="btn btn-primary btn-sm"><i class="fas fa-file-csv"></i> Importar escala (CSV) no histórico</button>
-<span class="autosave-pill"><i class="fas fa-cloud"></i> Tudo é salvo automaticamente neste computador</span>
+<span class="autosave-pill" id="bkpPill"><i class="fas fa-cloud"></i> Tudo é salvo automaticamente neste computador</span>
 </div>
 <div class="panel" id="pAud">
 <div class="card">
@@ -439,6 +440,22 @@ try{
 })();
 </script>
 <script>
+/* v2 (16/12/2026): janeiro/2027 - começa em 12/01 e experientes auditam 2x.
+   Roda uma única vez neste navegador. Só mexe no período e na regra "Experientes 2x"; não altera auditores, setores nem histórico. */
+(function(){
+  var FLAG='ajuste_jan2027_v3_aplicado';
+  try{
+    if(localStorage.getItem(FLAG)) return;
+    localStorage.setItem('periodo_v8',JSON.stringify({ini:'2027-01-12',fim:'2027-01-29'}));
+    var r=null; try{ r=JSON.parse(localStorage.getItem('regras_v8')||'null'); }catch(e){}
+    if(!r) r={forcar1L1C:false,agrupar1L2C:true,fallbackLongo:true,evitar2LongosDia:false,evitarDuplasRepetidas:true,distribuirEquitativamente:true,usarHistorico:true,novidade:true,banheiroMisto:true,espacar:true};
+    r.exp2x=true; r.trio=true;
+    localStorage.setItem('regras_v8',JSON.stringify(r));
+    localStorage.setItem(FLAG,'1');
+  }catch(e){ console.warn('Ajuste de janeiro/2027 falhou',e); }
+})();
+</script>
+<script>
 (function(){
 'use strict';
 const SENHA_CORRETA = "5s2026";
@@ -471,7 +488,8 @@ var generosDefault = {};
 var diasSemanaBloq = {};
 var DIAS_SEMANA_NOME=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 function ehBanheiro(s){ return s && s.indexOf('Banheiro')===0; }
-function ehMista(a,b){ return generos[a] && generos[b] && generos[a]!==generos[b]; }
+function mem(l){ return [l.e,l.i,l.t].filter(Boolean); }
+function ehMista(a,b,c){ var g=[a,b,c].filter(Boolean); if(g.length<2) return false; for(var q=0;q<g.length;q++){ if(!generos[g[q]]) return false; } var u={}; g.forEach(function(x){ u[generos[x]]=1; }); return Object.keys(u).length>1; }
 function parBloqueado(a, b){
 return (parceirosProibidos[a] && parceirosProibidos[a].indexOf(b)>=0) ||
 (parceirosProibidos[b] && parceirosProibidos[b].indexOf(a)>=0);
@@ -520,6 +538,8 @@ setChk('regraUsarHistorico', r.usarHistorico);
 setChk('regraBanheiroMisto', r.banheiroMisto);
 setChk('regraEspacar', r.espacar);
 if(r.novidade!==undefined) setChk('regraNovidade', r.novidade);
+if(r.exp2x!==undefined) setChk('regraExp2x', r.exp2x);
+if(r.trio!==undefined) setChk('regraTrio', r.trio);
 }
 }catch(e){}
 }
@@ -551,7 +571,7 @@ var duplas=new Set(); var setoresAuditor=new Map();
 (ultimo.escala||[]).forEach(function(l){
 if(!l.e||!l.i) return;
 duplas.add(ck(l.e,l.i));
-[l.e,l.i].forEach(function(aud){
+mem(l).forEach(function(aud){
 if(!setoresAuditor.has(aud)) setoresAuditor.set(aud,new Set());
 (l.setores||[]).forEach(function(s){ setoresAuditor.get(aud).add(s); });
 });
@@ -573,7 +593,7 @@ function getHistoricoAno(ymAlvo){
       if(ymAlvo && l.data.slice(0,7)>=ymAlvo) return;
       usou=true; H.temDados=true;
       var k=ck(l.e,l.i); H.par[k]=(H.par[k]||0)+1;
-      [l.e,l.i].forEach(function(a){
+      mem(l).forEach(function(a){
         H.tot[a]=(H.tot[a]||0)+1; var A=H.aud[a]||(H.aud[a]={});
         (l.setores||[]).forEach(function(s){ var r=A[s]||(A[s]={n:0,last:''}); r.n++; if(l.data>r.last) r.last=l.data; });
       });
@@ -586,7 +606,7 @@ function getHistoricoAno(ymAlvo){
 }
 function repN(H,a,s){ var A=H.aud[a]; var r=A&&A[s]; return r?r.n:0; }
 function custoAssign(H,a,s){ var n=repN(H,a,s); return n>0?10+n:0; }
-function custoDupla(H,d){ var c=0; d.setores.forEach(function(s){ c+=custoAssign(H,d.e,s)+custoAssign(H,d.i,s); }); return c; }
+function custoDupla(H,d){ var c=0; d.setores.forEach(function(s){ c+=custoAssign(H,d.e,s)+custoAssign(H,d.i,s)+(d.t?custoAssign(H,d.t,s):0); }); return c; }
 function custoResultado(res,H){
   var c=0, per={};
   res.forEach(function(d){ c+=custoDupla(H,d)+4*(H.par[ck(d.e,d.i)]||0); per[d.e]=(per[d.e]||0)+1; per[d.i]=(per[d.i]||0)+1; });
@@ -595,13 +615,14 @@ function custoResultado(res,H){
 }
 function elegDuplaGlobal(d,s,regras){
   if(parBloqueado(d.e,d.i)) return false;
-  if(!pode(d.e,s)||!pode(d.i,s)) return false;
-  if(regras.banheiroMisto && ehBanheiro(s) && !ehMista(d.e,d.i)) return false;
+  if(d.t&&(parBloqueado(d.e,d.t)||parBloqueado(d.i,d.t))) return false;
+  if(!pode(d.e,s)||!pode(d.i,s)||(d.t&&!pode(d.t,s))) return false;
+  if(regras.banheiroMisto && ehBanheiro(s) && !ehMista(d.e,d.i,d.t)) return false;
   return true;
 }
 function resumoNovidade(linhas,H){
   var n=0, rep=0;
-  linhas.forEach(function(l){ (l.setores||[]).forEach(function(s){ [l.e,l.i].forEach(function(a){ n++; if(repN(H,a,s)>0) rep++; }); }); });
+  linhas.forEach(function(l){ (l.setores||[]).forEach(function(s){ mem(l).forEach(function(a){ n++; if(repN(H,a,s)>0) rep++; }); }); });
   return {n:n,rep:rep,ined:n-rep};
 }
 function refinarNovidade(res,H,regras,fixos){
@@ -626,9 +647,9 @@ function refinarNovidade(res,H,regras,fixos){
       }}
       for(var a=0;a<2;a++){ for(var b=0;b<2;b++){
         var p=(a===0?X.e:X.i), q=(b===0?Y.e:Y.i);
-        if(p===q||!livre(p)||!livre(q)) continue;
-        var X2={e:a===0?q:X.e,i:a===1?q:X.i,setores:X.setores};
-        var Y2={e:b===0?p:Y.e,i:b===1?p:Y.i,setores:Y.setores};
+        if(p===q||!livre(p)||!livre(q)||X.t||Y.t) continue;
+        var X2={e:a===0?q:X.e,i:a===1?q:X.i,t:X.t,setores:X.setores};
+        var Y2={e:b===0?p:Y.e,i:b===1?p:Y.i,t:Y.t,setores:Y.setores};
         if(X2.e===X2.i||Y2.e===Y2.i) continue;
         if(!temExp(X2)||!temExp(Y2)) continue;
         var kx=ck(X2.e,X2.i), ky=ck(Y2.e,Y2.i);
@@ -643,17 +664,21 @@ function refinarNovidade(res,H,regras,fixos){
 }
 function setoresSemAuditoria(linhas){ var u={}; linhas.forEach(function(l){ (l.setores||[]).forEach(function(s){ u[s]=1; }); }); return setores.map(function(x){return x.n;}).filter(function(n){ return !u[n]; }); }
 function getRegras(){
+function chk(id,def){ var el=document.getElementById(id); return el?el.checked:def; }
+/* v2 (16/12/2026): regras simplificadas. Fixas: 1 longo + até 2 curtos; se faltar curto, pode levar 2 longos. */
 return {
-forcar1L1C: document.getElementById('regra1L1C').checked,
-agrupar1L2C: (document.getElementById('regra1L2C')||{}).checked!==false,
-fallbackLongo: document.getElementById('regraFallbackLongo').checked,
-evitar2LongosDia: document.getElementById('regraEvitar2LongosDia').checked,
-evitarDuplasRepetidas: document.getElementById('regraEvitarDuplasRepetidas').checked,
-distribuirEquitativamente: document.getElementById('regraDistribuirEquitativamente').checked,
-usarHistorico: document.getElementById('regraUsarHistorico').checked,
-novidade: (document.getElementById('regraNovidade')||{}).checked!==false,
-banheiroMisto: (document.getElementById('regraBanheiroMisto')||{}).checked!==false,
-espacar: (document.getElementById('regraEspacar')||{}).checked!==false
+forcar1L1C: false,
+agrupar1L2C: true,
+fallbackLongo: true,
+evitar2LongosDia: chk('regraEvitar2LongosDia',false),
+evitarDuplasRepetidas: chk('regraEvitarDuplasRepetidas',true),
+distribuirEquitativamente: true,
+usarHistorico: chk('regraNovidade',true),
+novidade: chk('regraNovidade',true),
+banheiroMisto: chk('regraBanheiroMisto',true),
+espacar: chk('regraEspacar',true),
+exp2x: chk('regraExp2x',false),
+trio: chk('regraTrio',true)
 };
 }
 function shuffle(a){ var b=a.slice(); for(var i=b.length-1;i>0;i--){ var j=0|Math.random()*(i+1); var t=b[i]; b[i]=b[j]; b[j]=t; } return b; }
@@ -837,6 +862,109 @@ for(var si=0;si<rr.setores.length;si++){ if(!elegDupla(rr,rr.setores[si])) retur
 }
 return {resultado:resultado, duplas:duplas};
 }
+
+/* ===== v2 (16/12/2026): Experientes auditam 2x =====
+   1) monta as duplas: cada experiente entra 2x (1x se "Máx. 1×/mês"); sobra de experientes vira dupla experiente+experiente,
+      o resto vai com novatos que estejam disponíveis; 2) confere se cabe nos dias (máx. 2 por dia) e dá nota (dias mais
+      espalhados e mais novatos = melhor); 3) distribui os setores entre as duplas respeitando restrições e banheiro misto. */
+function planejarPares(regras,fixos,dias){
+  var disp={}; [].concat(aExp,aInexp).forEach(function(p){ var s={},n=0; dias.forEach(function(d){ if(isDisponivelNoDia(p,d)){ s[d]=1; n++; } }); disp[p]={s:s,n:n}; });
+  var uso={}, usados={}; fixos.forEach(function(l){ uso[l.e]=(uso[l.e]||0)+1; uso[l.i]=(uso[l.i]||0)+1; if(l.t) uso[l.t]=(uso[l.t]||0)+1; usados[ck(l.e,l.i)]=1; });
+  var exps=aExp.filter(function(p){return disp[p].n>0;}), novs=aInexp.filter(function(p){return disp[p].n>0&&!(uso[p]>=1);});
+  function comum(a,b){ var c=[]; dias.forEach(function(d){ if(disp[a].s[d]&&disp[b].s[d]) c.push(d); }); return c; }
+  function comumL(L){ return dias.filter(function(d){ return L.every(function(p){ return disp[p].s[d]; }); }); }
+  function okPar(a,b){ return a!==b && !parBloqueado(a,b) && !usados[ck(a,b)] && comum(a,b).length>0; }
+  var tokens=[]; exps.forEach(function(p){ var n=Math.min(2,limiteAuditor(p))-(uso[p]||0); for(var k=0;k<n;k++) tokens.push(p); });
+  tokens=shuffle(tokens);
+  var x=0|Math.random()*(Math.min(7,Math.floor(tokens.length/3))+1);
+  var pares=[], tk=tokens.slice(), q, t, j;
+  for(q=0;q<x&&tk.length>1;q++){
+    var a=tk.shift(); j=-1;
+    for(t=0;t<tk.length;t++){ if(okPar(a,tk[t])){ j=t; break; } }
+    if(j<0){ tk.push(a); continue; }
+    var b=tk.splice(j,1)[0]; pares.push({e:a,i:b}); usados[ck(a,b)]=1;
+  }
+  var nv=shuffle(novs), sobra=[], nUsadosNov=0;
+  tk.forEach(function(a){
+    var jj=-1; for(var u=0;u<nv.length;u++){ if(okPar(a,nv[u])){ jj=u; break; } }
+    if(jj>=0){ var bn=nv.splice(jj,1)[0]; pares.push({e:a,i:bn}); usados[ck(a,bn)]=1; nUsadosNov++; } else sobra.push(a);
+  });
+  if(regras.trio){
+    shuffle(pares.slice()).forEach(function(par){
+      if(!nv.length) return;
+      if(!(aExp.indexOf(par.e)>=0&&aInexp.indexOf(par.i)>=0)) return;
+      for(var u=0;u<nv.length;u++){
+        var c3=nv[u];
+        if(!parBloqueado(par.e,c3)&&!parBloqueado(par.i,c3)&&comumL([par.e,par.i,c3]).length>0){ par.t=c3; nv.splice(u,1); nUsadosNov++; break; }
+      }
+    });
+  }
+  var semPar=0;
+  while(sobra.length){
+    var a2=sobra.shift(), jx=-1;
+    for(var v=0;v<sobra.length;v++){ if(okPar(a2,sobra[v])){ jx=v; break; } }
+    if(jx<0){ semPar++; continue; }
+    var b2=sobra.splice(jx,1)[0]; pares.push({e:a2,i:b2}); usados[ck(a2,b2)]=1;
+  }
+  if(!pares.length) return null;
+  var carga={}; dias.forEach(function(d){ carga[d]=0; });
+  var ordem=pares.map(function(p){ return {p:p,ds:comumL([p.e,p.i,p.t].filter(Boolean))}; }).sort(function(m,n){ return m.ds.length-n.ds.length; });
+  for(var o=0;o<ordem.length;o++){
+    var best=null; ordem[o].ds.forEach(function(d){ if(carga[d]<2&&(best===null||carga[d]<carga[best])) best=d; });
+    if(best===null) return null; carga[best]++;
+  }
+  var soma=0; dias.forEach(function(d){ soma+=carga[d]*carga[d]; });
+  var faltaN=novs.length-nUsadosNov;
+  return {pares:pares, penal:soma+1.5*faltaN+3*semPar, novatos:nUsadosNov, semPar:semPar};
+}
+function atribuirSetores(pares,regras,H,fixos){
+  var usados={}; fixos.forEach(function(l){ (l.setores||[]).forEach(function(s){ usados[s]=1; }); });
+  var res=pares.map(function(p){ return {e:p.e,i:p.i,t:p.t,setores:[],carga:0,temLongo:false}; });
+  var sets=setores.filter(function(s){return !usados[s.n];});
+  var elig={}; sets.forEach(function(s){ elig[s.n]=res.filter(function(d){return elegDuplaGlobal(d,s.n,regras);}).length+Math.random()*0.5; });
+  sets.sort(function(a,b){ return elig[a.n]-elig[b.n]; });
+  for(var k=0;k<sets.length;k++){
+    var s=sets[k], peso=s.r?1:2;
+    var c=res.filter(function(d){return d.setores.length<3&&elegDuplaGlobal(d,s.n,regras);});
+    if(!c.length) c=res.filter(function(d){return d.setores.length<4&&elegDuplaGlobal(d,s.n,regras);});
+    if(!c.length) return null;
+    var melhor=null, mc=Infinity;
+    c.forEach(function(d){
+      var sc=d.carga+(d.setores.length===0?-3:0)+(!s.r&&d.temLongo?1.5:0)+Math.random()*0.6;
+      if(H) sc+=1.5*((repN(H,d.e,s.n)>0?1:0)+(repN(H,d.i,s.n)>0?1:0)+(d.t&&repN(H,d.t,s.n)>0?1:0));
+      if(sc<mc){ mc=sc; melhor=d; }
+    });
+    melhor.setores.push(s.n); melhor.carga+=peso; if(!s.r) melhor.temLongo=true;
+  }
+  for(var r=0;r<res.length;r++){
+    var d0=res[r]; if(d0.setores.length) continue;
+    var achou=false;
+    for(var z=0;z<res.length&&!achou;z++){
+      var o=res[z]; if(o===d0||o.setores.length<2) continue;
+      for(var y=0;y<o.setores.length;y++){ if(elegDuplaGlobal(d0,o.setores[y],regras)){ d0.setores.push(o.setores.splice(y,1)[0]); achou=true; break; } }
+    }
+    if(!achou) return null;
+  }
+  return res.map(function(d){ return {e:d.e,i:d.i,t:d.t,setores:d.setores}; });
+}
+function sortearExp2x(regras,fixos,dias,HAnov,usaNov){
+  var planos=[], t0=Date.now(), nplan=0;
+  while(nplan<3000&&(Date.now()-t0)<1200){ nplan++; var pl=planejarPares(regras,fixos,dias); if(pl) planos.push(pl); }
+  if(!planos.length) return {res:null,nplan:nplan,validos:0,novatos:0};
+  planos.sort(function(a,b){return a.penal-b.penal;});
+  var lim=planos[0].penal+1, top=planos.filter(function(p){return p.penal<=lim;}).slice(0,30);
+  var melhorC=Infinity, res=null, validos=0, t1=Date.now(), plMelhor=null;
+  var H0=HAnov||{aud:{},par:{},tot:{}};
+  for(var n=0;n<top.length*8&&(Date.now()-t1)<2500;n++){
+    var plano=top[n%top.length];
+    var r2=atribuirSetores(plano.pares,regras,H0,fixos); if(!r2) continue;
+    validos++;
+    if(usaNov) refinarNovidade(r2,HAnov,regras,fixos);
+    var c2=plano.penal*30+(usaNov?custoResultado(r2,HAnov):0);
+    if(c2<melhorC){ melhorC=c2; res={resultado:r2,duplas:[]}; plMelhor=plano; }
+  }
+  return {res:res,nplan:nplan,validos:validos,novatos:plMelhor?plMelhor.novatos:0};
+}
 function sortear(respFixed){
 if(!setores.length||!diasUteis.length){ toast('Defina setores e o período antes de sortear.','warn'); return; }
 var regras=getRegras();
@@ -852,7 +980,13 @@ diasFixados.add(l.data);
 }
 var MAX_TENT=300, tent=0, res=null;
 var HAnov=regras.novidade?getHistoricoAno(ymMaisComum(diasUteis)):null, usaNov=!!(HAnov&&HAnov.temDados), validosNov=0, tentTxt='';
-if(usaNov){
+if(regras.exp2x){
+  var fixosE=novaEsc.filter(function(l){return l.fixado;});
+  var diasPlan=diasUteis.filter(function(d){return !diasFixados.has(d);}).sort();
+  var rx=sortearExp2x(regras,fixosE,diasPlan,HAnov,usaNov);
+  res=rx.res; validosNov=rx.validos;
+  tentTxt='Sorteio com experientes 2x: '+rx.nplan+' formações de duplas testadas';
+} else if(usaNov){
   var fixosNov=novaEsc.filter(function(l){return l.fixado;}), melhorC=Infinity, t0=Date.now();
   while(tent<MAX_TENT*3 && validosNov<150 && (Date.now()-t0)<3500){
     tent++; var rN=tentarSortear(diasFixados, fixosNov, hist); if(!rN) continue;
@@ -879,14 +1013,16 @@ var slots=res.resultado;
 var MAX_POR_DIA=2;
 var alocacoes=[]; var duplasNoDia=new Map();
 novaEsc.forEach(function(l){ duplasNoDia.set(l.data,(duplasNoDia.get(l.data)||0)+1); });
-function diaValido(dia,slot){ return isDisponivelNoDia(slot.e,dia)&&isDisponivelNoDia(slot.i,dia)&&(duplasNoDia.get(dia)||0)<MAX_POR_DIA; }
+function diaValido(dia,slot){ return isDisponivelNoDia(slot.e,dia)&&isDisponivelNoDia(slot.i,dia)&&(!slot.t||isDisponivelNoDia(slot.t,dia))&&(duplasNoDia.get(dia)||0)<MAX_POR_DIA; }
 var diasOrdenados=diasDisp.slice().sort();
+if(regras.exp2x){ slots=slots.slice().sort(function(a,b){ function nd(s){ return diasOrdenados.filter(function(d){return isDisponivelNoDia(s.e,d)&&isDisponivelNoDia(s.i,d);}).length; } return nd(a)-nd(b); }); }
 var ordemDia={}; diasUteis.slice().sort().forEach(function(d,ix){ ordemDia[d]=ix; });
 var pessoaDias={};
 novaEsc.forEach(function(l){
 if(ordemDia[l.data]==null) return;
 (pessoaDias[l.e]=pessoaDias[l.e]||[]).push(ordemDia[l.data]);
 (pessoaDias[l.i]=pessoaDias[l.i]||[]).push(ordemDia[l.data]);
+if(l.t) (pessoaDias[l.t]=pessoaDias[l.t]||[]).push(ordemDia[l.data]);
 });
 var GAP_MIN=3;
 function respeitaGap(slot,dia){
@@ -895,18 +1031,20 @@ var ix=ordemDia[dia]; if(ix==null) return true;
 var lE=pessoaDias[slot.e]||[], lI=pessoaDias[slot.i]||[], k;
 for(k=0;k<lE.length;k++){ if(Math.abs(lE[k]-ix)<GAP_MIN) return false; }
 for(k=0;k<lI.length;k++){ if(Math.abs(lI[k]-ix)<GAP_MIN) return false; }
+if(slot.t){ var lT=pessoaDias[slot.t]||[]; for(k=0;k<lT.length;k++){ if(Math.abs(lT[k]-ix)<GAP_MIN) return false; } }
 return true;
 }
 function registraPessoaDia(slot,dia){
 var ix=ordemDia[dia]; if(ix==null) return;
 (pessoaDias[slot.e]=pessoaDias[slot.e]||[]).push(ix);
 (pessoaDias[slot.i]=pessoaDias[slot.i]||[]).push(ix);
+if(slot.t) (pessoaDias[slot.t]=pessoaDias[slot.t]||[]).push(ix);
 }
 for(var idxSlot=0;idxSlot<slots.length;idxSlot++){
 var slot=slots[idxSlot]; var alocado=false;
 for(var i=0;i<diasOrdenados.length&&!alocado;i++){
 var dia=diasOrdenados[i];
-if((duplasNoDia.get(dia)||0)===0 && isDisponivelNoDia(slot.e,dia) && isDisponivelNoDia(slot.i,dia) && respeitaGap(slot,dia)){
+if((duplasNoDia.get(dia)||0)===0 && isDisponivelNoDia(slot.e,dia) && isDisponivelNoDia(slot.i,dia)&&(!slot.t||isDisponivelNoDia(slot.t,dia)) && respeitaGap(slot,dia)){
 alocacoes.push({dia:dia,slot:slot,segunda:false}); duplasNoDia.set(dia,1); registraPessoaDia(slot,dia); alocado=true;
 }
 }
@@ -919,7 +1057,7 @@ if(diaValido(dia,slot) && respeitaGap(slot,dia)){ alocacoes.push({dia:dia,slot:s
 if(!alocado){
 for(var i=0;i<diasOrdenados.length&&!alocado;i++){
 var dia=diasOrdenados[i];
-if((duplasNoDia.get(dia)||0)===0 && isDisponivelNoDia(slot.e,dia) && isDisponivelNoDia(slot.i,dia)){
+if((duplasNoDia.get(dia)||0)===0 && isDisponivelNoDia(slot.e,dia) && isDisponivelNoDia(slot.i,dia)&&(!slot.t||isDisponivelNoDia(slot.t,dia))){
 alocacoes.push({dia:dia,slot:slot,segunda:false}); duplasNoDia.set(dia,1); registraPessoaDia(slot,dia); alocado=true;
 }
 }
@@ -977,35 +1115,37 @@ var novaEscalaFinal=novaEsc.slice();
 alocacoes.forEach(function(aloc){
 var k=ck(aloc.slot.e,aloc.slot.i);
 usosDupla.set(k,(usosDupla.get(k)||0)+1);
-novaEscalaFinal.push({data:aloc.dia,e:aloc.slot.e,i:aloc.slot.i,setores:aloc.slot.setores,fixado:false,seg:aloc.segunda});
+novaEscalaFinal.push({data:aloc.dia,e:aloc.slot.e,i:aloc.slot.i,t:aloc.slot.t||undefined,setores:aloc.slot.setores,fixado:false,seg:aloc.segunda});
 });
 escala=novaEscalaFinal.sort(function(a,b){return new Date(a.data)-new Date(b.data);});
 atualizarParticipacao();
 var diasComDuas=0, contagem=new Map();
 escala.forEach(function(l){ contagem.set(l.data,(contagem.get(l.data)||0)+1); });
 for(var q of contagem.values()) if(q===2) diasComDuas++;
-var nAud=escala.length, nPess=aExp.length+aInexp.length, nLongos=setores.filter(function(s){return !s.r;}).length;
-var cntP={}; escala.forEach(function(l){ cntP[l.e]=(cntP[l.e]||0)+1; cntP[l.i]=(cntP[l.i]||0)+1; });
+var nVagas=escala.reduce(function(s,l){return s+(l.t?3:2);},0); var nAud=escala.length, nPess=aExp.length+aInexp.length, nLongos=setores.filter(function(s){return !s.r;}).length;
+var cntP={}; escala.forEach(function(l){ cntP[l.e]=(cntP[l.e]||0)+1; cntP[l.i]=(cntP[l.i]||0)+1; if(l.t) cntP[l.t]=(cntP[l.t]||0)+1; });
 var nRep=Object.keys(cntP).filter(function(k){return cntP[k]>=2;}).length;
-var diag=' <br><i class="fas fa-chart-bar"></i> <b>'+nAud+' auditorias</b> ('+(nAud*2)+' vagas) para '+nPess+' auditores → <b>'+nRep+' pessoa(s) auditando 2x</b>.'+(nAud*2>nPess?' Como há mais vagas ('+(nAud*2)+') do que auditores ('+nPess+'), algumas repetições são inevitáveis.':' ✅ Ninguém precisa auditar 2x.');
+var diag=' <br><i class="fas fa-chart-bar"></i> <b>'+nAud+' auditorias</b> ('+(nVagas)+' vagas) para '+nPess+' auditores → <b>'+nRep+' pessoa(s) auditando 2x</b>.'+(nVagas>nPess?' Como há mais vagas ('+(nVagas)+') do que auditores ('+nPess+'), algumas repetições são inevitáveis.':' ✅ Ninguém precisa auditar 2x.');
+if(regras.exp2x){
+  var semMes=[].concat(aExp,aInexp).filter(function(a){ return !cntP[a] && diasUteis.some(function(d){return isDisponivelNoDia(a,d);}); });
+  var exp2=aExp.filter(function(a){return cntP[a]>=2;}).length;
+  diag+=' <br><i class="fas fa-star"></i> <b>Experientes 2x:</b> '+exp2+' de '+aExp.length+' fazem 2 auditorias (os com limite de 1×/mês fazem 1).'+(semMes.length?' <br><i class="fas fa-user-clock"></i> <b>Sem auditoria neste mês ('+semMes.length+'):</b> '+semMes.join(', ')+' — ficam para o próximo.':'');
+}
 if(usaNov){ var rn=resumoNovidade(escala,HAnov); diag+=' <br><i class="fas fa-seedling"></i> <b>Setores inéditos:</b> '+rn.ined+' de '+rn.n+' atribuições ('+Math.round(100*rn.ined/(rn.n||1))+'%) são setores que o auditor ainda não fez. <span style="color:#78929a">Histórico considerado: auditorias até '+brData(HAnov.ate)+'.</span>'; }
 if(diasComDuas>0) avisoEl.innerHTML='<i class="fas fa-calendar-week"></i> '+tentTxt+'. '+diasComDuas+' dia(s) com 2 auditorias.'+diag;
 else avisoEl.innerHTML='<i class="fas fa-check-circle"></i> '+tentTxt+'.'+diag;
-var resumo=[];
-if(regras.agrupar1L2C) resumo.push('1L + até 2C'); else if(regras.forcar1L1C) resumo.push('1L+1C');
-if(regras.fallbackLongo) resumo.push('Fallback longo');
+var resumo=['1L + até 2C'];
+if(regras.exp2x){ resumo.push('Experientes 2x'); if(regras.trio) resumo.push('Trio 1E+2N'); }
 if(regras.evitar2LongosDia) resumo.push('Sem 2 longos/dia');
 if(regras.evitarDuplasRepetidas) resumo.push('Duplas únicas');
-if(regras.distribuirEquitativamente) resumo.push('Distribuição uniforme');
-if(regras.usarHistorico&&hist) resumo.push('Histórico: '+hist.nome+' ✓');
+if(regras.novidade) resumo.push('Histórico / setores inéditos');
 if(regras.banheiroMisto) resumo.push('Banheiro misto');
 if(regras.espacar) resumo.push('Auditorias espaçadas');
-if(regras.novidade) resumo.push('Setores inéditos');
-document.getElementById('regrasResumo').innerHTML=resumo.join(' | ')||'padrão';
+document.getElementById('regrasResumo').innerHTML=resumo.join(' | ');
 if(escalaVisivel) renderizarEscala(); else mostrarPlaceholder();
 }
 function atualizarParticipacao(){
-var p=new Set(); escala.forEach(function(l){ p.add(l.e); p.add(l.i); });
+var p=new Set(); escala.forEach(function(l){ p.add(l.e); p.add(l.i); if(l.t) p.add(l.t); });
 var tot=aExp.length+aInexp.length; var pt=p.size;
 document.getElementById('pCt').innerText=pt;
 document.getElementById('pTot').innerText=tot;
@@ -1028,7 +1168,7 @@ function ehLongo(s){ var x=setores.find(function(y){return y.n===s;}); return x&
 function resumoPorAuditor(){
 var mapa={};
 escala.forEach(function(l){
-[l.e,l.i].forEach(function(a){
+mem(l).forEach(function(a){
 if(!mapa[a]) mapa[a]={dias:[],setores:[]};
 mapa[a].dias.push(l.data); mapa[a].setores=mapa[a].setores.concat(l.setores);
 });
@@ -1038,13 +1178,13 @@ return mapa;
 function montarCsvCompleto(){
 var linhas=[];
 linhas.push('ESCALA 5S');
-linhas.push('Data;Dia;Auditor 1;Auditor 2;Dupla mista;Setores;Duracao;Banheiro');
+linhas.push('Data;Dia;Auditor 1;Auditor 2;Dupla mista;Setores;Duracao;Banheiro;Auditor 3');
 escala.slice().sort(function(a,b){return new Date(a.data)-new Date(b.data);}).forEach(function(l){
 var dBR=l.data.split('-').reverse().join('/');
-var mista=ehMista(l.e,l.i)?'Sim':'Nao';
+var mista=ehMista(l.e,l.i,l.t)?'Sim':'Nao';
 var dur=l.setores.map(function(s){return ehLongo(s)?'Longo':'Curto';}).join(' + ');
 var ban=l.setores.some(function(s){return ehBanheiro(s);})?'Sim':'';
-linhas.push(dBR+';'+diaSemana(l.data)+';'+l.e+';'+l.i+';'+mista+';'+l.setores.join(' | ')+';'+dur+';'+ban);
+linhas.push(dBR+';'+diaSemana(l.data)+';'+l.e+';'+l.i+';'+mista+';'+l.setores.join(' | ')+';'+dur+';'+ban+';'+(l.t||''));
 });
 linhas.push('');
 linhas.push('RESUMO POR AUDITOR');
@@ -1073,11 +1213,11 @@ var HAr=getHistoricoAno(ymMaisComum(escala.map(function(l){return l.data;})));
 escala.forEach(function(l,idx){
 var tr=document.createElement('tr'); if(l.fixado) tr.classList.add('fixado');
 var dBR=l.data.split('-').reverse().join('/');
-var sh=l.setores.map(function(s){ var st=setores.find(function(x){return x.n===s;}); var inf=[]; [l.e,l.i].forEach(function(a){ var r=HAr.aud[a]&&HAr.aud[a][s]; if(r) inf.push(a+' já fez '+r.n+'x (última em '+brData(r.last)+')'); }); return '<span class="'+(st&&st.r?'sc':'sl')+(inf.length?' rep':'')+'"'+(inf.length?' title="'+escHtml(inf.join(' · '))+'"':'')+'>'+s+(inf.length?' ↺':'')+'</span>'; }).join(' ');
-var mistaTag=ehMista(l.e,l.i)?'<span class="badge2" style="background:#d9f0e6;color:#1a7a54">mista</span>':'';
+var sh=l.setores.map(function(s){ var st=setores.find(function(x){return x.n===s;}); var inf=[]; mem(l).forEach(function(a){ var r=HAr.aud[a]&&HAr.aud[a][s]; if(r) inf.push(a+' já fez '+r.n+'x (última em '+brData(r.last)+')'); }); return '<span class="'+(st&&st.r?'sc':'sl')+(inf.length?' rep':'')+'"'+(inf.length?' title="'+escHtml(inf.join(' · '))+'"':'')+'>'+s+(inf.length?' ↺':'')+'</span>'; }).join(' ');
+var mistaTag=ehMista(l.e,l.i,l.t)?'<span class="badge2" style="background:#d9f0e6;color:#1a7a54">mista</span>':'';
 tr.innerHTML='<td><strong>'+dBR+'</strong></td>'
 +'<td>'+diaSemana(l.data)+'</td>'
-+'<td><i class="fas fa-user-friends"></i> '+l.e+' + '+l.i+' '+mistaTag+'</td>'
++'<td><i class="fas fa-user-friends"></i> '+l.e+' + '+l.i+(l.t?' + '+l.t:'')+' '+mistaTag+(l.t?' <span class="badge2" style="background:#fdebd9;color:#b3541e">trio</span>':'')+'</td>'
 +'<td><div style="display:flex;flex-direction:column;gap:3px">'+sh+'</div></td>'
 +'<td><button class="manter-btn'+(l.fixado?' on':'')+'" data-i="'+idx+'"><i class="fas fa-'+(l.fixado?'lock':'lock-open')+'"></i> '+(l.fixado?'Manter':'Manter?')+'</button></td><td><button type="button" class="btn btn-outline btn-sm edit-btn" data-i="'+idx+'"><i class="fas fa-pen"></i> Editar</button></td>';
 tb.appendChild(tr);
@@ -1182,7 +1322,7 @@ b.onclick=function(){ diasUteis=diasUteis.filter(function(x){return x!==d;}); re
 sp.appendChild(b); c.appendChild(sp);
 });
 }
-function atuDias(){ diasUteis=calcDias(document.getElementById('dtIni').value,document.getElementById('dtFim').value); renderDias(); toast(diasUteis.length+' dias úteis gerados.'); }
+function atuDias(){ diasUteis=calcDias(document.getElementById('dtIni').value,document.getElementById('dtFim').value); try{ localStorage.setItem('periodo_v8',JSON.stringify({ini:document.getElementById('dtIni').value,fim:document.getElementById('dtFim').value})); }catch(e){} renderDias(); toast(diasUteis.length+' dias úteis gerados.'); }
 var diasUteis=[], escala=[], usosDupla=new Map();
 function limiteAuditor(a){ return maxOne[a]?1:2; }
 function pode(a,s){ var p=restr[a]; return !p||p.indexOf(s)<0; }
@@ -1397,19 +1537,19 @@ tag.appendChild(btn);
 return tag;
 }
 var REGRAS_DEF=[
-{id:'regra1L2C', on:true, icon:'fa-layer-group', titulo:'Agrupar 1 setor longo + até 2 curtos', desc:'Quando sobram setores curtos, a dupla leva um longo e dois curtos no mesmo dia, em vez de abrir outra auditoria só com curtos. Resultado: menos auditorias no mês, menos gente auditando 2 vezes e menos duplas repetidas. Quando ligada, tem prioridade sobre a regra 1 longo + 1 curto.'},
-{id:'regra1L1C', on:true, icon:'fa-balance-scale', titulo:'Juntar 1 setor longo + 1 curto', desc:'Cada dupla audita um setor demorado e um rápido no mesmo dia, equilibrando o esforço.'},
-{id:'regraFallbackLongo', on:false, icon:'fa-exchange-alt', titulo:'Permitir só longo se faltar curto', desc:'Se acabarem os setores curtos, deixa a dupla ficar só com um setor longo em vez de sobrar setor sem auditar.'},
-{id:'regraEvitar2LongosDia', on:true, icon:'fa-ban', titulo:'Nunca 2 setores longos no mesmo dia', desc:'Impede que um único dia fique sobrecarregado com dois setores demorados.'},
-{id:'regraEvitarDuplasRepetidas', on:true, icon:'fa-random', titulo:'Variar as duplas ao máximo', desc:'Tenta não repetir a mesma dupla de auditores dentro do mês, misturando mais as pessoas.'},
-{id:'regraDistribuirEquitativamente', on:true, icon:'fa-calendar-week', titulo:'Espalhar pelos dias do mês', desc:'Distribui as auditorias de forma uniforme, evitando amontoar tudo nos mesmos dias.'},
-{id:'regraUsarHistorico', on:true, icon:'fa-history', titulo:'Considerar o mês anterior', desc:'Usa o último mês salvo no histórico para evitar repetir as mesmas duplas e os mesmos setores por pessoa.'},
-{id:'regraNovidade', on:true, icon:'fa-seedling', titulo:'Priorizar setores inéditos (histórico do ano)', desc:'Usa todo o histórico salvo dos meses anteriores (não só o último) para que cada auditor vá, sempre que possível, a setores que ainda não auditou. Também evita repetir duplas e poupa quem já auditou muito. O sorteio testa várias combinações e escolhe a que menos repete setor.'},
-{id:'regraBanheiroMisto', on:true, icon:'fa-venus-mars', titulo:'Banheiros com dupla mista', desc:'Setores de banheiro só recebem uma dupla mista (um homem e uma mulher), para auditar o feminino e o masculino.'},
-{id:'regraEspacar', on:true, icon:'fa-arrows-alt-h', titulo:'Espaçar auditorias da mesma pessoa', desc:'Quando alguém faz 2 auditorias no mês, elas não ficam em dias seguidos — o sistema deixa alguns dias entre uma e outra.'}
+{id:'regraExp2x', on:false, icon:'fa-star', titulo:'Experientes auditam 2x no mês', desc:'Cada experiente faz 2 auditorias (quem está com "Máx. 1×/mês" faz 1). Serve para começar as auditorias antes de os novatos estarem disponíveis, como em janeiro: os experientes fazem a primeira antes e a segunda depois. Novatos que não couberem no mês aparecem no aviso "Sem auditoria".'},
+{id:'regraTrio', on:true, icon:'fa-users', titulo:'Trio para os novatos que sobrarem (1 experiente + 2 novatos)', desc:'Vale junto com "Experientes 2x". Quando não couberem todos os novatos em duplas, a segunda auditoria de alguns experientes passa a ter 2 novatos (3 pessoas), até todos auditarem. Pode desligar quando a equipe estiver completa.'},
+{id:'regraBanheiroMisto', on:true, icon:'fa-venus-mars', titulo:'Banheiros com dupla mista', desc:'Setores de banheiro só recebem uma dupla com um homem e uma mulher.'},
+{id:'regraEspacar', on:true, icon:'fa-arrows-alt-h', titulo:'Espaçar as auditorias da mesma pessoa', desc:'Quem faz 2 auditorias no mês não audita em dias seguidos.'},
+{id:'regraEvitarDuplasRepetidas', on:true, icon:'fa-random', titulo:'Variar as duplas', desc:'Evita repetir a mesma dupla dentro do mês.'},
+{id:'regraNovidade', on:true, icon:'fa-seedling', titulo:'Usar o histórico (setores inéditos)', desc:'Olha os meses anteriores salvos para que cada pessoa vá, sempre que possível, a setores que ainda não auditou e não repita dupla.'},
+{id:'regraEvitar2LongosDia', on:false, icon:'fa-ban', titulo:'Nunca 2 setores longos no mesmo dia', desc:'Evita que um dia fique pesado com dois setores demorados.'}
 ];
 function renderRegras(){
 var box=document.getElementById('regrasBox'); if(!box) return; box.innerHTML='';
+var fixa=document.createElement('div'); fixa.className='regra-card'; fixa.style.background='#f3fafb';
+fixa.innerHTML='<div class="regra-icon"><i class="fas fa-layer-group"></i></div><div class="regra-txt"><div class="regra-titulo">Sempre: 1 setor longo + até 2 curtos por auditoria</div><div class="regra-desc">Regra fixa (não precisa ligar). Se acabarem os curtos, a dupla pode levar 2 longos para nenhum setor ficar sem auditoria.</div></div>';
+box.appendChild(fixa);
 REGRAS_DEF.forEach(function(r){
 var card=document.createElement('div'); card.className='regra-card';
 card.innerHTML='<div class="regra-icon"><i class="fas '+r.icon+'"></i></div>'
@@ -1463,6 +1603,42 @@ h2.splice(idx,1); localStorage.setItem('h5s_v8',JSON.stringify(h2)); renderHist(
 });
 });
 }
+/* ===== v3: backup automático em arquivo =====
+   Grava o backup completo num arquivo escolhido pela usuária (ideal: pasta do OneDrive/SharePoint sincronizada),
+   sozinho, ~1,5 s depois de qualquer alteração. Precisa de Edge/Chrome. A cada novo dia/abertura o navegador pede
+   uma confirmação (1 clique no botão) para continuar gravando. */
+var BK={h:null,ok:false,tm:null};
+function montarCfg(){ return {versao:8,aExp:aExp,aInexp:aInexp,setores:setores,restr:restr,maxOne:maxOne,diasIndisponiveis:diasIndisponiveis,parceirosProibidos:parceirosProibidos,generos:generos,diasSemanaBloq:diasSemanaBloq,regras:getRegras(),historico:JSON.parse(localStorage.getItem('h5s_v8')||'[]'),salvoEm:new Date().toISOString()}; }
+function bkPill(txt,aviso){ var p=document.getElementById('bkpPill'); if(!p) return; p.innerHTML='<i class="fas fa-'+(aviso?'exclamation-triangle':'cloud')+'"></i> '+escHtml(txt); p.style.color=aviso?'#b3541e':''; }
+function bkIdb(modo,fn){ return new Promise(function(ok,no){ try{ var rq=indexedDB.open('sorteio5s_bkp',1); rq.onupgradeneeded=function(){ rq.result.createObjectStore('k'); }; rq.onerror=function(){ no(rq.error); }; rq.onsuccess=function(){ var db=rq.result, tx=db.transaction('k',modo), r; try{ r=fn(tx.objectStore('k')); }catch(e){ db.close(); no(e); return; } tx.oncomplete=function(){ db.close(); ok(r&&r.result); }; tx.onerror=function(){ no(tx.error); }; }; }catch(e){ no(e); } }); }
+function bkHora(){ var d=new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+async function bkEscrever(){
+  if(!BK.h||!BK.ok) return;
+  try{ var w=await BK.h.createWritable(); await w.write(JSON.stringify(montarCfg(),null,2)); await w.close(); bkPill('Backup automático salvo às '+bkHora()+' em "'+BK.h.name+'"'); }
+  catch(e){ BK.ok=false; bkPill('Backup automático pausado. Clique em "Backup automático" para reativar.',true); }
+}
+function bkAgendar(){ if(!BK.h||!BK.ok) return; clearTimeout(BK.tm); BK.tm=setTimeout(bkEscrever,1500); }
+(function(){ var si=Storage.prototype.setItem; Storage.prototype.setItem=function(k){ var r=si.apply(this,arguments); try{ if(this===window.localStorage&&/_v8$/.test(String(k))) bkAgendar(); }catch(e){} return r; }; })();
+async function bkCliqueBotao(){
+  if(!window.showSaveFilePicker){ exportarConfig(); toast('Este navegador não grava backup automático. Baixei o backup; use o Edge ou o Chrome para o automático.','err'); return; }
+  try{
+    if(BK.h&&!BK.ok){ var perm=await BK.h.requestPermission({mode:'readwrite'}); if(perm==='granted'){ BK.ok=true; await bkEscrever(); toast('Backup automático reativado.'); return; } }
+    else if(BK.h&&BK.ok){ if(!confirm('O backup automático já está ativo em "'+BK.h.name+'". Quer escolher outro arquivo?')) return; }
+    var fh=await window.showSaveFilePicker({suggestedName:'sorteio5s_backup.json',types:[{description:'Backup do sorteador 5S',accept:{'application/json':['.json']}}]});
+    BK.h=fh; BK.ok=true;
+    try{ await bkIdb('readwrite',function(st){ return st.put(fh,'handle'); }); }catch(e){}
+    await bkEscrever(); toast('Backup automático ativado.');
+  }catch(e){ if(!e||e.name!=='AbortError') toast('Não foi possível ativar o backup: '+(e&&e.message),'err'); }
+}
+async function bkIniciar(){
+  var b=document.getElementById('btnBkpAuto'); if(b) b.onclick=bkCliqueBotao;
+  if(!window.showSaveFilePicker) return;
+  try{ var fh=await bkIdb('readonly',function(st){ return st.get('handle'); }); if(!fh) return; BK.h=fh;
+    var p=await fh.queryPermission({mode:'readwrite'});
+    if(p==='granted'){ BK.ok=true; bkPill('Backup automático ativo em "'+fh.name+'"'); await bkEscrever(); }
+    else bkPill('Clique em "Backup automático" para continuar gravando em "'+fh.name+'"',true);
+  }catch(e){}
+}
 function exportarConfig(){
 var cfg={versao:8,aExp:aExp,aInexp:aInexp,setores:setores,restr:restr,maxOne:maxOne,diasIndisponiveis:diasIndisponiveis,parceirosProibidos:parceirosProibidos,generos:generos,diasSemanaBloq:diasSemanaBloq,regras:getRegras(),historico:JSON.parse(localStorage.getItem('h5s_v8')||'[]')};
 var b=new Blob([JSON.stringify(cfg,null,2)],{type:'application/json'});
@@ -1492,7 +1668,7 @@ if(cfg.regras){
 setChk('regra1L1C',cfg.regras.forcar1L1C); if(cfg.regras.agrupar1L2C!==undefined) setChk('regra1L2C',cfg.regras.agrupar1L2C); setChk('regraFallbackLongo',cfg.regras.fallbackLongo);
 setChk('regraEvitar2LongosDia',cfg.regras.evitar2LongosDia); setChk('regraEvitarDuplasRepetidas',cfg.regras.evitarDuplasRepetidas);
 setChk('regraDistribuirEquitativamente',cfg.regras.distribuirEquitativamente); setChk('regraUsarHistorico',cfg.regras.usarHistorico);
-setChk('regraBanheiroMisto',cfg.regras.banheiroMisto); setChk('regraEspacar',cfg.regras.espacar); if(cfg.regras.novidade!==undefined) setChk('regraNovidade',cfg.regras.novidade);
+setChk('regraBanheiroMisto',cfg.regras.banheiroMisto); setChk('regraEspacar',cfg.regras.espacar); if(cfg.regras.novidade!==undefined) setChk('regraNovidade',cfg.regras.novidade); if(cfg.regras.exp2x!==undefined) setChk('regraExp2x',cfg.regras.exp2x); if(cfg.regras.trio!==undefined) setChk('regraTrio',cfg.regras.trio);
 salvarRegras();
 }
 renderAuds(); renderSets(); renderHist(); atuDias();
@@ -1509,7 +1685,7 @@ function escHtml(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){r
 function abrirEdicao(idx){
 var novo=idx<0;
 var l=novo?{data:(diasUteis.slice().sort()[0]||new Date().toISOString().slice(0,10)),e:'',i:'',setores:[],fixado:true}:escala[idx];
-var todos=[].concat(aExp,aInexp); [l.e,l.i].forEach(function(x){ if(x&&todos.indexOf(x)<0) todos.push(x); });
+var todos=[].concat(aExp,aInexp); mem(l).forEach(function(x){ if(x&&todos.indexOf(x)<0) todos.push(x); });
 todos.sort(function(a,b){return a.localeCompare(b,'pt-BR');});
 function opts(sel){ return '<option value="">— selecione —</option>'+todos.map(function(a){return '<option'+(a===sel?' selected':'')+'>'+escHtml(a)+'</option>';}).join(''); }
 var nomesSet=setores.map(function(x){return x.n;}); l.setores.forEach(function(x){ if(nomesSet.indexOf(x)<0) nomesSet.push(x); });
@@ -1520,34 +1696,36 @@ var m=document.createElement('div'); m.className='password-modal ed-modal';
 m.innerHTML='<div class="ed-box"><h3><i class="fas fa-pen"></i> '+(novo?'Adicionar auditoria':'Editar auditoria')+'</h3>'
 +'<div class="ed-grid"><label>Data<input type="date" id="edData" value="'+l.data+'"></label>'
 +'<label>Auditor 1<select id="edA">'+opts(l.e)+'</select></label>'
-+'<label>Auditor 2<select id="edB">'+opts(l.i)+'</select></label></div>'
++'<label>Auditor 2<select id="edB">'+opts(l.i)+'</select></label>'
++'<label>Auditor 3 <small>(opcional, trio)</small><select id="edC">'+opts(l.t||'')+'</select></label></div>'
 +'<div class="ed-lbl">Setores <small>(entre parênteses: dia em que o setor já está na escala)</small></div><div class="ed-sets">'+chk+'</div>'
 +'<div id="edAvisos" class="ed-avisos" aria-live="polite"></div>'
 +'<div class="ed-acoes">'+(novo?'':'<button type="button" class="btn btn-danger btn-sm" id="edDel"><i class="fas fa-trash"></i> Excluir</button>')
 +'<span style="flex:1"></span><button type="button" class="btn btn-outline btn-sm" id="edCancel">Cancelar</button><button type="button" class="btn btn-primary btn-sm" id="edOk"><i class="fas fa-check"></i> Salvar alteração</button></div></div>';
 document.body.appendChild(m);
 var $=function(id){return m.querySelector('#'+id);};
-function lerForm(){ return {data:$('edData').value,e:$('edA').value,i:$('edB').value,setores:Array.prototype.map.call(m.querySelectorAll('.ed-sets input:checked'),function(c){return c.value;})}; }
+function lerForm(){ return {data:$('edData').value,e:$('edA').value,i:$('edB').value,t:$('edC').value,setores:Array.prototype.map.call(m.querySelectorAll('.ed-sets input:checked'),function(c){return c.value;})}; }
 function validar(){
 var f=lerForm(), err=[], av=[];
 if(!f.data) err.push('Escolha a data.');
 if(!f.e||!f.i) err.push('Escolha os dois auditores.');
 if(f.e&&f.e===f.i) err.push('Auditor 1 e Auditor 2 são a mesma pessoa.');
+if(f.t&&(f.t===f.e||f.t===f.i)) err.push('Auditor 3 repete outro auditor da mesma auditoria.');
 if(!f.setores.length) err.push('Marque pelo menos um setor.');
 if(f.data){ var dw=new Date(f.data+'T12:00:00').getDay(); if(dw===0||dw===6) av.push('A data cai no fim de semana.'); }
 var outros=escala.filter(function(o,k){return k!==idx;});
 var noDia=outros.filter(function(o){return o.data===f.data;});
 if(noDia.length>=2) av.push('Já existem '+noDia.length+' auditorias nesse dia.');
-[f.e,f.i].forEach(function(p){ if(!p) return;
-if(noDia.some(function(o){return o.e===p||o.i===p;})) err.push(p+' já audita nesse mesmo dia.');
+[f.e,f.i,f.t].forEach(function(p){ if(!p) return;
+if(noDia.some(function(o){return o.e===p||o.i===p||o.t===p;})) err.push(p+' já audita nesse mesmo dia.');
 if(typeof isDisponivelNoDia==='function'&&f.data&&!isDisponivelNoDia(p,f.data)) av.push(p+' está marcado(a) como indisponível nesse dia.');
-outros.forEach(function(o){ if((o.e===p||o.i===p)&&f.data){ var dd=Math.abs((new Date(o.data)-new Date(f.data))/864e5); if(dd>0&&dd<=2) av.push(p+' também audita em '+o.data.split('-').reverse().join('/')+' (muito perto).'); } });
+outros.forEach(function(o){ if((o.e===p||o.i===p||o.t===p)&&f.data){ var dd=Math.abs((new Date(o.data)-new Date(f.data))/864e5); if(dd>0&&dd<=2) av.push(p+' também audita em '+o.data.split('-').reverse().join('/')+' (muito perto).'); } });
 });
 if(f.e&&f.i){ var k=ck(f.e,f.i);
 if(outros.some(function(o){return ck(o.e,o.i)===k;})) av.push('Essa dupla já se repete neste mês.');
 if(typeof parBloqueado==='function'&&parBloqueado(f.e,f.i)) av.push('Essa dupla está bloqueada nas restrições.');
 var h=getHistoricoRecente((f.data||'').slice(0,7)); try{ var hl=JSON.parse(localStorage.getItem('h5s_v8')||'[]'); var ue=(hl[hl.length-1]||{}).escala||[]; if(ue.length&&f.data&&ue[0].data&&ue[0].data.slice(0,7)===f.data.slice(0,7)) h=null; }catch(e){} if(h&&h.duplas.has(k)) av.push('Essa dupla já auditou junta em '+h.nome+'.');
-var HAv=getHistoricoAno((f.data||'').slice(0,7)); f.setores.forEach(function(sn){ [f.e,f.i].forEach(function(p){ var rr=HAv.aud[p]&&HAv.aud[p][sn]; if(rr) av.push(p+' já auditou '+sn+' '+rr.n+'x (até '+brData(HAv.ate)+'), última em '+brData(rr.last)+'.'); }); }); if(HAv.par[k]) av.push('Essa dupla já auditou junta '+HAv.par[k]+'x (meses anteriores).');
+var HAv=getHistoricoAno((f.data||'').slice(0,7)); f.setores.forEach(function(sn){ [f.e,f.i,f.t].forEach(function(p){ if(!p) return; var rr=HAv.aud[p]&&HAv.aud[p][sn]; if(rr) av.push(p+' já auditou '+sn+' '+rr.n+'x (até '+brData(HAv.ate)+'), última em '+brData(rr.last)+'.'); }); }); if(HAv.par[k]) av.push('Essa dupla já auditou junta '+HAv.par[k]+'x (meses anteriores).');
 }
 f.setores.forEach(function(sn){ if(usadosOutros[sn]) av.push(sn+' já está na escala em '+usadosOutros[sn]+'.'); });
 var box=$('edAvisos');
@@ -1560,7 +1738,7 @@ $('edCancel').onclick=function(){ m.remove(); };
 m.addEventListener('click',function(ev){ if(ev.target===m) m.remove(); });
 if($('edDel')) $('edDel').onclick=function(){ if(!confirm('Excluir a auditoria de '+l.data.split('-').reverse().join('/')+'?')) return; escala.splice(idx,1); m.remove(); posEdicao('Auditoria excluída.'); };
 $('edOk').onclick=function(){ var v=validar(); if(v.err.length) return;
-var nl={data:v.f.data,e:v.f.e,i:v.f.i,setores:v.f.setores,fixado:true};
+var nl={data:v.f.data,e:v.f.e,i:v.f.i,t:v.f.t||undefined,setores:v.f.setores,fixado:true};
 if(novo) escala.push(nl); else escala[idx]=Object.assign({},escala[idx],nl);
 m.remove(); posEdicao(novo?'Auditoria adicionada e fixada.':'Alteração salva e fixada.'); };
 validar();
@@ -1607,7 +1785,7 @@ if(!ls) return;
 var yy=y+62;
 ls.forEach(function(l,li){
 if(li>0){ c.fillStyle='#e6e6e8'; c.fillRect(x+14,yy-6,cw-28,1.5); yy+=6; }
-[l.e,l.i].forEach(function(nm){
+mem(l).forEach(function(nm){
 var p=nm.trim().split(/\s+/), fn=p[0], ln=p.length>1?p[p.length-1]:'';
 if(/^(dos|das|da|de|do)$/i.test(p[p.length-2]||'')) ln=p[p.length-2]+' '+ln;
 var cap=function(t){ return t.split(' ').map(function(w){ return /^(dos|das|da|de|do)$/i.test(w)?w.toLowerCase():w.charAt(0).toUpperCase()+w.slice(1); }).join(' '); }; fn=cap(fn); ln=cap(ln);
@@ -1642,7 +1820,7 @@ var hi=-1, sep=';';
 for(var k=0;k<linhas.length;k++){ var low=linhas[k].toLowerCase(); if(low.indexOf('data')===0 && low.indexOf('auditor')>=0){ hi=k; sep=(linhas[k].split(';').length>=linhas[k].split(',').length)?';':','; break; } }
 if(hi<0){ toast('CSV sem cabeçalho "Data;...;Auditor 1;Auditor 2;Setores".','err'); return; }
 var cab=linhas[hi].split(sep).map(function(c){return c.trim().toLowerCase();});
-var iD=cab.indexOf('data'), iA=cab.indexOf('auditor 1'), iB=cab.indexOf('auditor 2'), iS=cab.indexOf('setores');
+var iD=cab.indexOf('data'), iA=cab.indexOf('auditor 1'), iB=cab.indexOf('auditor 2'), iS=cab.indexOf('setores'), iC=cab.indexOf('auditor 3');
 if(iD<0||iA<0||iB<0||iS<0){ toast('Faltam colunas: Data, Auditor 1, Auditor 2 e Setores.','err'); return; }
 var esc=[];
 for(var j=hi+1;j<linhas.length;j++){
@@ -1651,12 +1829,12 @@ var c=ln.split(sep); var d=(c[iD]||'').trim();
 var m=d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); var iso=m?(m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2)):(/^\d{4}-\d{2}-\d{2}$/.test(d)?d:null);
 if(!iso) continue;
 var sets=(c[iS]||'').split('|').map(function(x){return x.trim();}).filter(function(x){return x;});
-esc.push({data:iso,e:(c[iA]||'').trim(),i:(c[iB]||'').trim(),setores:sets,fixado:false});
+var tt=iC>=0?(c[iC]||'').trim():''; esc.push({data:iso,e:(c[iA]||'').trim(),i:(c[iB]||'').trim(),t:tt||undefined,setores:sets,fixado:false});
 }
 if(!esc.length){ toast('Nenhuma auditoria encontrada no CSV.','err'); return; }
 var todosA=[].concat(aExp,aInexp), todosS=setores.map(function(s){return s.n;});
 var faltA={}, faltS={};
-esc.forEach(function(l){ [l.e,l.i].forEach(function(a){ if(todosA.indexOf(a)<0) faltA[a]=1; }); l.setores.forEach(function(s){ if(todosS.indexOf(s)<0) faltS[s]=1; }); });
+esc.forEach(function(l){ mem(l).forEach(function(a){ if(todosA.indexOf(a)<0) faltA[a]=1; }); l.setores.forEach(function(s){ if(todosS.indexOf(s)<0) faltS[s]=1; }); });
 var aviso='';
 if(Object.keys(faltA).length) aviso+='\nAuditores que não estão no cadastro: '+Object.keys(faltA).join(', ');
 if(Object.keys(faltS).length) aviso+='\nSetores que não estão no cadastro: '+Object.keys(faltS).join(', ');
@@ -1708,7 +1886,8 @@ renderAuds(); renderSets(); renderHist();
   if(mx){ var Y=+mx.slice(0,4), M=+mx.slice(5,7), ny=M===12?Y+1:Y, nm=M===12?1:M+1, ult=new Date(ny,nm,0).getDate();
     var f2=function(n){return ('0'+n).slice(-2);}, wk=function(d){var w=new Date(ny,nm-1,d).getDay(); return w===0||w===6;};
     var a=1; while(a<ult&&wk(a)) a++; var z=ult; while(z>1&&wk(z)) z--;
-    document.getElementById('dtIni').value=ny+'-'+f2(nm)+'-'+f2(a); document.getElementById('dtFim').value=ny+'-'+f2(nm)+'-'+f2(z); }
+    document.getElementById('dtIni').value=ny+'-'+f2(nm)+'-'+f2(a); document.getElementById('dtFim').value=ny+'-'+f2(nm)+'-'+f2(z);
+    var sp=JSON.parse(localStorage.getItem('periodo_v8')||'null'); if(sp&&sp.ini&&sp.fim&&sp.ini.slice(0,7)>=(ny+'-'+f2(nm))){ document.getElementById('dtIni').value=sp.ini; document.getElementById('dtFim').value=sp.fim; } }
  }catch(e){} })();
 atuDias();
 atualizarParticipacao();
@@ -1735,6 +1914,7 @@ document.getElementById('btnExp').onclick=expCsv;
 document.getElementById('btnSalv').onclick=salvarH;
 document.getElementById('btnToggleEscala').onclick=toggleEscala;
 document.getElementById('btnExpJson').onclick=exportarConfig;
+bkIniciar();
 document.getElementById('btnImpJson').onclick=importarConfig;
 document.getElementById('btnImpCsv').onclick=importarCsvHist;
 if(sessionStorage.getItem('escalaRevelada_5s')==='true'){
